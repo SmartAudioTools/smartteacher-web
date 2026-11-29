@@ -768,6 +768,27 @@ export function conseil(nom) {
   return "Mettez-le à jour, ou " + AILLEURS + ".";
 }
 
+// Chrome, Edge et Opera ont la JSPI dès la version 137 : un tel navigateur qui ne l'a pas est à jour mais la bloque (Edge 158
+// d'un élève de SECONDE 4, 28/11/2026, [L-78] de SmartTeacher : « trop ancien, mettez-le à jour » le contredisait). Cause non
+// établie : la « sécurité renforcée » d'Edge (WebAssembly sans JIT), une règle de l'ordinateur ou une extension.
+const JSPI_DES = 137;
+function a_jour_sans_jspi(nom) {
+  const [famille, version] = nom.split(" ");
+  return ["Chrome", "Edge", "Opera"].includes(famille) && Number(version) >= JSPI_DES;
+}
+
+// Le message de refus entier : ce qui manque et ce qu'il faut faire.
+export function refus(nom) {
+  if (!a_jour_sans_jspi(nom)) return `ce navigateur (${nom}) est trop ancien pour cette page. ${conseil(nom)}`;
+  const piste = nom.startsWith("Edge ")
+    ? "Si la « sécurité renforcée » d'Edge est active (Paramètres › Confidentialité, recherche et services › Sécurité), "
+      + "ajoutez ce site à ses exceptions ou désactivez-la, puis rechargez la page."
+    : "Essayez une fenêtre de navigation privée (sans extensions), ou Microsoft Edge.";
+  return `ce navigateur (${nom}) est à jour, mais il bloque une fonction dont cette page a besoin (WebAssembly JSPI) : `
+    + `peut-être une extension, un réglage de sécurité ou une règle de l'ordinateur. ${piste} Sinon, ouvrez ce lien sur `
+    + "un autre ordinateur.";
+}
+
 // Pyodide-Qt et Qt-WASM sont compilés pour la JSPI (WebAssembly.Suspending) : sans elle, Pyodide s'arrête sur « WebAssembly
 // stack switching not supported in this JavaScript runtime », message que personne ne comprend (élève du 22/11/2026, W925). Il
 // n'y a pas d'autre chemin (Pyodide ne suspend plus que par JSPI ; une recompilation Asyncify de Qt et de Pyodide, plus lourde
@@ -776,11 +797,16 @@ export function conseil(nom) {
 function verifier_navigateur() {
   if (typeof WebAssembly === "object" && typeof WebAssembly.Suspending === "function") return;
   const nom = navigateur();
-  noter(`navigateur sans JSPI : ${nom} (${navigator.userAgent})`);
+  // Pourquoi elle manque : WebAssembly absent (désactivé), ou présent sans Suspending ni promising (JSPI coupée seule).
+  const wasm = typeof WebAssembly;
+  const detail = `WebAssembly ${wasm}, Suspending ${wasm === "object" ? typeof WebAssembly.Suspending : "-"}, promising `
+    + `${wasm === "object" ? typeof WebAssembly.promising : "-"}`;
+  noter(`navigateur sans JSPI : ${nom} (${navigator.userAgent}) ; ${detail}`);
   sceller();
-  const erreur = new Error(`ce navigateur (${nom}) est trop ancien pour cette page. ${conseil(nom)}`);
+  const erreur = new Error(refus(nom));
   erreur.name = "NavigateurSansJSPI";
   erreur.navigateur = nom;
+  erreur.detail = detail;  // pour le journal de l'application, pas pour l'élève
   throw erreur;
 }
 

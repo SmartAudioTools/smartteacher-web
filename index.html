@@ -73,7 +73,7 @@
 const PYODIDE_QT = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const PYODIDE = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const HOTE = "https://smartteacher.smartaudiotools.com/";
-const VERSION = "?v=1795970950";
+const VERSION = "?v=1795971424";
 const DROPBOX = "b244bHpmeG80bDc5aTZnIGttZV9RSjh4dmMwQUFBQUFBQUFBQVFzWlg1dkRYdnJSbktjUzhpdHZseTZDSEN6TW9NWk1UZ0oyNGh2bFNjLVk=";
 const ROUES_PYODIDE = [PYODIDE + "sqlite3-1.0.0-cp313-cp313-pyodide_2025_0_wasm32.whl"];
 window.etat = "en cours";
@@ -228,7 +228,7 @@ try {
   prete.catch(e => {
     const c = classe || accueil.get("classe");
     if (["NavigateurSansJSPI", "TelechargementImpossible"].includes(e?.name) && prof && c)
-      deposer(c, classe ? "accueil" : sujet.split("/").pop().replace(/\.qcm$/, ""), `${e.message}\nnavigateur : ${navigator.userAgent}`);
+      deposer(c, classe ? "accueil" : sujet.split("/").pop().replace(/\.qcm$/, ""), `${e.message}\nnavigateur : ${navigator.userAgent}${e.detail ? `\n${e.detail}` : ""}`);
   });
   window.py = await prete;
   preparee = true;
