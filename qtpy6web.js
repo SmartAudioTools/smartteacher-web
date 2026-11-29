@@ -102,8 +102,39 @@ export function print(m) {
 // `vivant` ancien disent une page tuée sans pagehide, un fil bloqué jusqu'au bout. L'application décide où l'envoyer.
 const BOITE = "qtpy6.boite_noire:" + location.pathname, SEUIL_GEL = 3000, LIGNES = 400, LONGUEUR = 1000;
 const boite = { debut: Date.now(), vivant: Date.now(), qt: null, fin: null, cachee: false, figee: false, memoire: null,
-                agent: navigator.userAgent, lignes: [] };
+                wasm: null, agent: navigator.userAgent, lignes: [] };
 let boite_avant = null, boite_ouverte = false;
+// Le module Emscripten de Pyodide (posé par `preparer`) : son tas et sa pile C, relevés à chaque seconde et à la mort
+// (`etat_wasm`). « memory access out of bounds » 20 min après l'ouverture ([L-77] SmartTeacher) ne se distingue sinon ni d'un
+// tas à sa limite ni d'une pile qui fuit (W744 : 16 octets par tour de pompe, morte à 45-54 min).
+let module_wasm = null;
+const ko = x => Math.round(x / 1024);
+export function etat_wasm(M = module_wasm) {  // exportée pour tests/boite_noire_harnais.mjs
+  if (!M || !M.HEAP8) return null;
+  const e = { tas: Math.round(M.HEAP8.length / 1048576) };
+  try {
+    const base = M._emscripten_stack_get_base(), bout = M._emscripten_stack_get_end(), sp = M.stackSave();
+    Object.assign(e, { pile: ko(base - sp), taille: ko(base - bout), sp });
+  } catch { /* fonctions de pile absentes de ce module */ }
+  return e;
+}
+const texte_wasm = (e, max) => e ? `tas WebAssembly ${e.tas} Mo${max ? ` (au plus ${max.tas})` : ""}` +
+  (e.taille ? `, pile C ${e.pile} Ko${max ? ` (au plus ${max.pile})` : ""} sur ${e.taille} Ko` : "") : "";
+// Une valeur de rejet ou d'erreur, nommée : son type (Error, PyProxy, fonction, texte…), son texte, et le haut de sa pile
+// quand elle en a une. `${e.reason}` seul ne disait ni quelle promesse ni quelle valeur ([L-80] SmartTeacher, Safari 27).
+function decrire(v) {
+  let type = v === null ? "null" : typeof v;
+  try {
+    if (type === "object" || type === "function") type = "$$flags" in v ? `PyProxy ${v.type}` : v.constructor?.name || type;  // $$flags : un PyProxy, pas un Event (type "error")
+  } catch { /* proxy détruit */ }
+  let texte;
+  try { texte = typeof v === "function" ? `${v.name || "anonyme"} : ${String(v).slice(0, 160)}` : String(v); }
+  catch (e) { texte = `illisible (${e})`; }
+  let pile = "";
+  try { pile = String(v?.stack || "").split("\n").filter(l => l.trim() && !texte.includes(l.trim())).slice(0, 6).join(" ← "); }
+  catch { /* proxy détruit */ }
+  return `[${type}] ${texte}${pile ? ` ; pile : ${pile}` : ""}`;
+}
 // Une ligne identique à la précédente ne s'ajoute pas : la dernière compte ses répétitions. Une erreur répétée à chaque tour
 // de pompe (100 par seconde) chassait sinon en 4 s les 400 lignes, et avec elles la cause (B1, 4 boîtes du 06-09/11 : 400 fois
 // « pompe : Cannot read properties of undefined », la cause de la mort de Pyodide perdue).
@@ -162,7 +193,7 @@ export function ouvrir_boite_noire() {
     sceller();
   }, 1000);
   window.addEventListener("error", e => noter(`erreur JS : ${e.message} (${e.filename}:${e.lineno})`));
-  window.addEventListener("unhandledrejection", e => noter(`promesse rejetée : ${e.reason}`));
+  window.addEventListener("unhandledrejection", e => noter(`promesse rejetée : ${decrire(e.reason)}`));
   // `cachee` scellé à l'événement : un onglet caché peut être figé puis libéré par le navigateur (Chrome, Edge, Android)
   // sans pagehide ; la visite suivante ne doit pas le lire comme une page tuée (B4, 3 boîtes du 06-09/11/2026 : Qt battait
   // jusqu'à la dernière seconde, morte 0 à 40 s après « onglet caché »).
@@ -185,6 +216,8 @@ export function ouvrir_boite_noire() {
       noter(`tâche longue : ${(e.duration / 1000).toFixed(1)} s`); }).observe({ type: "longtask", buffered: true });
   } catch { /* Firefox, Safari : pas de longtask */ }
   const memoire = () => {
+    const w = etat_wasm();
+    if (w) boite.wasm = { ...w, max: { tas: Math.max(w.tas, boite.wasm?.max.tas ?? 0), pile: Math.max(w.pile ?? 0, boite.wasm?.max.pile ?? 0) } };
     const m = performance.memory;
     if (!m) return;
     const mo = x => Math.round(x / 1048576);
@@ -197,7 +230,10 @@ export function ouvrir_boite_noire() {
   window.addEventListener("blur", () => noter("page sans le focus"));
   window.addEventListener("focus", () => noter("page avec le focus"));
   window.addEventListener("pagehide", () => { boite.fin = Date.now(); noter("page quittée"); sceller(); });
-  window.qtpy6BoiteNoire = { battement_qt, precedente: boite_noire_precedente, noter };  // ce que qtpy6.web.boite_noire appelle
+  // ce que qtpy6.web.boite_noire appelle. Une ligne de l'application est scellée aussitôt : rare (un geste de l'élève, un
+  // refus du stockage), elle précède souvent le travail qui bloque le fil et tue la page avant le tic suivant ([L-79]
+  // SmartTeacher : morte 2 s après « feuille 1 : soumise », trois fois, sans rien de noté entre les deux).
+  window.qtpy6BoiteNoire = { battement_qt, precedente: boite_noire_precedente, noter: m => { noter(String(m)); sceller(); } };
 }
 
 // Un battement de la boucle de Qt (un QTimer de qtpy6.web.boite_noire) : la boîte sait que Qt tourne encore.
@@ -217,6 +253,7 @@ export function boite_noire_precedente() {
                  : "page tuée sans être quittée (fil bloqué, onglet fermé de force ou plantage)"),
           `dernier battement de Qt : ${h(b.qt)}`, `navigateur : ${b.agent}`,
           ...(b.memoire ? [`mémoire JS : ${b.memoire.utilisee} Mo (au plus ${b.memoire.max}) sur ${b.memoire.limite} Mo`] : []),
+          ...(b.wasm ? [`dernier relevé : ${texte_wasm(b.wasm, b.wasm.max)}`] : []),
           "", ...b.lignes].join("\n");
 }
 
@@ -613,6 +650,8 @@ function mourir(e) {
   if (mort) return;
   mort = e || true;
   noter(`Pyodide mort (erreur fatale) : ${(e && e.message) || e}`);
+  const w = etat_wasm();  // [L-77] : le tas et la pile C AU MOMENT de la mort, pas à la dernière seconde
+  if (w) noter(`  à la mort : ${texte_wasm(w)}${w.sp !== undefined ? ` (pointeur de pile ${w.sp})` : ""}`);
   // le haut de la pile (où l'erreur est née) ET le bas (l'entrée JS qui a mené là : les 12 premières lignes seules ne
   // montraient pas la frame JS des « JavaScript frames found » de Safari, W933)
   const pile = String((e && e.stack) || "").split("\n").filter(l => l.trim());
@@ -851,6 +890,7 @@ export async function preparer(conteneur, { indexURL, archives = [], roues = [],
   const { loadPyodide } = await Promise.race([import(indexURL + "pyodide.mjs"), perte]);
   const [py, ...donnees] = await Promise.race([Promise.all([loadPyodide({ indexURL, stdout: print, stderr: print }), ...zips]),
                                                perte]);
+  module_wasm = py._module;  // le tas et la pile C, dans la boîte noire (etat_wasm)
   py._api.on_fatal = mourir;  // l'API privée de Pyodide (fatal_error l'appelle une fois, après console.error)
   if (boucles) { suspension.M = py._module; figer_les_evenements(py._module); }
   // Les modules Qt de `qt`, chargés pendant le dépaquetage et les roues : à l'import de `module`, le chercheur de Pyodide-Qt
@@ -860,6 +900,26 @@ export async function preparer(conteneur, { indexURL, archives = [], roues = [],
   print(`Pyodide-Qt ${py.version} chargé${donnees.length ? " ; archives " + donnees.map(d => (d.byteLength / 1024) | 0).join(", ") + " Kio" : ""}`);
   avance.debut("archives");
   archives.forEach((a, i) => py.unpackArchive(donnees[i], "zip", { extractDir: a.dossier }));
+  // Le zoom choisi dans ce navigateur (qtpy6.loupe.zoomer, qui recharge la page) : Qt ne le prend qu'au démarrage
+  try {
+    const z = parseFloat(localStorage.getItem("qtpy6|loupe"));
+    if (z > 0 && z !== 1 && !("QT_SCALE_FACTOR" in env)) env = { ...env, QT_SCALE_FACTOR: String(z) };
+  } catch { /* stockage interdit : pas de zoom */ }
+  py.runPython(`import json, os, sys
+os.environ.update(json.loads(${JSON.stringify(JSON.stringify(env))}))
+sys.path[:0] = json.loads(${JSON.stringify(JSON.stringify(archives.map(a => a.dossier)))})`);
+  // La version attendue : versions.json de qtpy6.web, lu dans l'archive (find_spec n'importe rien). Un fetch relatif au
+  // chargeur ne la trouvait qu'en développement (js/ sous qtpy6/web/) : publié, qtpy6web.js est à la racine du site, 404.
+  const attendue = py.runPython(`import importlib.util, pathlib
+s = importlib.util.find_spec("qtpy6")
+f = s and pathlib.Path(s.submodule_search_locations[0], "web", "versions.json")
+f.read_text() if f and f.exists() else "null"`), versions = JSON.parse(attendue);
+  if (versions && versions.pyodide_qt.version !== py.version)
+    print(`attention : Pyodide-Qt ${py.version} là où qtpy6.web attend ${versions.pyodide_qt.version} (roues ${versions.pyodide_qt.abi})`);
+  // Dans la boîte noire AVANT les roues : une mort pendant leur chargement ([L-81] SmartTeacher, « illegal access » 2 s
+  // après l'ouverture) dit sur quel Pyodide elle est arrivée. Le nom de l'archive porte la version de Pyodide-PySide6.
+  const construit = versions?.pyodide_pyside6?.archive || versions?.pyodide_qt?.archive || "";
+  noter(`Pyodide ${py.version}${construit ? `, ${construit.split("/").pop().replace(/\.zip$/, "")}` : ""}`);
   // loadPackage, et non unpackArchive, pour une roue : il précharge ses .so de façon asynchrone
   for (const roue of roues) {
     if (!roue.endsWith(".whl")) throw new Error(`roue ${roue} : l'adresse doit finir par .whl (pas de requête), Pyodide y lit le nom du paquet`);
@@ -877,22 +937,6 @@ export async function preparer(conteneur, { indexURL, archives = [], roues = [],
   if (boucles) glisser_rejoue(conteneur);
   window.qtpy6Conteneur = conteneur;  // ce que qtpy6.web.pdf lit pour caler ses <div> sur les widgets
   window.qtpy6Js = import.meta.url;  // d'où qtpy6.web.pdf charge pdf.js quand l'archive ne l'a pas (assembler, exclure)
-  // Le zoom choisi dans ce navigateur (qtpy6.loupe.zoomer, qui recharge la page) : Qt ne le prend qu'au démarrage
-  try {
-    const z = parseFloat(localStorage.getItem("qtpy6|loupe"));
-    if (z > 0 && z !== 1 && !("QT_SCALE_FACTOR" in env)) env = { ...env, QT_SCALE_FACTOR: String(z) };
-  } catch { /* stockage interdit : pas de zoom */ }
-  py.runPython(`import json, os, sys
-os.environ.update(json.loads(${JSON.stringify(JSON.stringify(env))}))
-sys.path[:0] = json.loads(${JSON.stringify(JSON.stringify(archives.map(a => a.dossier)))})`);
-  // La version attendue : versions.json de qtpy6.web, lu dans l'archive (find_spec n'importe rien). Un fetch relatif au
-  // chargeur ne la trouvait qu'en développement (js/ sous qtpy6/web/) : publié, qtpy6web.js est à la racine du site, 404.
-  const attendue = py.runPython(`import importlib.util, pathlib
-s = importlib.util.find_spec("qtpy6")
-f = s and pathlib.Path(s.submodule_search_locations[0], "web", "versions.json")
-f.read_text() if f and f.exists() else "null"`), versions = JSON.parse(attendue);
-  if (versions && versions.pyodide_qt.version !== py.version)
-    print(`attention : Pyodide-Qt ${py.version} là où qtpy6.web attend ${versions.pyodide_qt.version} (roues ${versions.pyodide_qt.abi})`);
   await Promise.all(qt_charges);
   let modules;
   if (module) {
