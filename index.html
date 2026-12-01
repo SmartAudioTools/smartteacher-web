@@ -73,7 +73,7 @@
 const PYODIDE_QT = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const PYODIDE = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const HOTE = "https://smartteacher.smartaudiotools.com/";
-const VERSION = "?v=1796054833";
+const VERSION = "?v=1796132235";
 const DROPBOX = "b244bHpmeG80bDc5aTZnIGttZV9RSjh4dmMwQUFBQUFBQUFBQVFzWlg1dkRYdnJSbktjUzhpdHZseTZDSEN6TW9NWk1UZ0oyNGh2bFNjLVk=";
 const ROUES_PYODIDE = [PYODIDE + "sqlite3-1.0.0-cp313-cp313-pyodide_2025_0_wasm32.whl"];
 window.etat = "en cours";
@@ -148,7 +148,7 @@ try {
   };
   if (prof) Object.assign(page, {
     lire: prof.lire,
-    ecrire: async (chemin, copie) => { const date = await prof.ecrire(chemin, copie); window.envoi = { date, chemin }; return date; },
+    ecrire: async (chemin, copie, rev) => { const depot = await prof.ecrire(chemin, copie, rev); window.envoi = { date: depot && depot.date, chemin }; return depot; },
     deplacer: prof.deplacer,
     presence: prof.presence,
     journal: prof.journal,  // la boîte noire d'une visite qui a gelé, dans Journaux/<classe>/ (pont_qt.envoyer_boite_noire)

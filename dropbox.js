@@ -187,7 +187,7 @@ export function professeur(cle) {
       return r && new Uint8Array(await r.arrayBuffer());
     },
 
-    // Une copie (pont_qt.lire) : {copie (texte), date (ms, horloge de Dropbox)}, ou null.
+    // Une copie (pont_qt.lire) : {copie (texte), date (ms, horloge de Dropbox), rev (sa version Dropbox)}, ou null.
     // Absente sous son nom, elle est cherchée renommée en retard (``renommee``).
     async lire(chemin) {
       let r = await lire(copie(vraie(chemin)));
@@ -200,13 +200,18 @@ export function professeur(cle) {
           r = await lire(copie(autre));
         }
       }
-      return r && { copie: await r.text(), date: Date.parse(JSON.parse(r.headers.get("Dropbox-API-Result")).server_modified) };
+      const meta = r && JSON.parse(r.headers.get("Dropbox-API-Result"));
+      return r && { copie: await r.text(), date: Date.parse(meta.server_modified), rev: meta.rev };
     },
 
-    // Une copie écrite ou remplacée : sa date (ms, horloge de Dropbox).
-    async ecrire(chemin, texte) {
-      const r = await appel("files/upload", { path: copie(vraie(chemin)), mode: "overwrite", mute: true }, texte);
-      return Date.parse((await r.json()).server_modified);
+    // Une copie écrite ou remplacée : {date (ms, horloge de Dropbox), rev}. Sur la version ``rev`` seulement, si elle est
+    // donnée : null si la copie a changé depuis, ou n'est plus là (pont_qt.deposer, W1128).
+    async ecrire(chemin, texte, rev) {
+      const mode = rev ? { ".tag": "update", update: rev } : "overwrite";
+      const r = await appel("files/upload", { path: copie(vraie(chemin)), mode, autorename: false, mute: true }, texte, true);
+      if (!r) return null;
+      const meta = await r.json();
+      return { date: Date.parse(meta.server_modified), rev: meta.rev };
     },
 
     // Le témoin de présence de l'élève (pont_qt.envoyer_presence), à côté de sa copie : un petit JSON que le plan de classe du
