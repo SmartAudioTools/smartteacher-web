@@ -130,8 +130,8 @@ export function professeur(cle) {
   // pour que ``ecrire`` et ``deplacer`` visent la même copie.
   const renommees = {};
   const vraie = chemin => renommees[chemin.toLowerCase()] || chemin;
-  async function renommee(chemin) {
-    const dossier = chemin.slice(0, chemin.lastIndexOf("/")), base = chemin.slice(dossier.length + 1, -".qcm".length).toLowerCase();
+  // Les fichiers et dossiers de ``dossier`` (files/list_folder, toutes les pages), ou null s'il n'existe pas.
+  async function contenu(dossier) {
     let r = await appel("files/list_folder", { path: dossier });
     if (!r) return null;
     let page = await r.json(), entrees = page.entries;
@@ -139,6 +139,12 @@ export function professeur(cle) {
       page = await (await appel("files/list_folder/continue", { cursor: page.cursor })).json();
       entrees = entrees.concat(page.entries);
     }
+    return entrees;
+  }
+  async function renommee(chemin) {
+    const dossier = chemin.slice(0, chemin.lastIndexOf("/")), base = chemin.slice(dossier.length + 1, -".qcm".length).toLowerCase();
+    const entrees = await contenu(dossier);
+    if (!entrees) return null;
     const motif = / \(en retard de [^)]*\)( \(\d+\))?\.qcm$/;
     const trouvees = entrees.filter(e => e[".tag"] === "file" && motif.test(e.name)
                                          && e.name.toLowerCase().replace(motif, "") === base);
@@ -281,6 +287,18 @@ export function professeur(cle) {
       const mode = rev ? { ".tag": "update", update: rev } : "add";
       const r = await appel("files/upload", { path: ECHEANCES, mode, autorename: false, mute: true }, texte, true);
       return r && { rev: (await r.json()).rev };
+    },
+
+    // Les copies déposées d'un élève pour un sujet, tous essais (« <sujet> [<élève>] (Nème essai).qcm ») : [{nom, date}] (date
+    // en ms, celle du serveur Dropbox), lues dans le dossier de sa copie de base ``chemin`` ; rien d'autre de ce dossier, ni
+    // les copies des autres élèves ; [] s'il n'existe pas. L'historique d'un « Réviser » du tableau (pont_tableau.deposees,
+    // [L-88]) : un élève qui change d'appareil y retrouve ses séries.
+    async essais(chemin) {
+      const base = copie(chemin), dossier = base.slice(0, base.lastIndexOf("/"));
+      const nom = base.slice(dossier.length + 1, -".qcm".length).toLowerCase();
+      return ((await contenu(dossier)) || [])
+        .filter(e => e[".tag"] === "file" && e.name.toLowerCase().startsWith(nom) && e.name.toLowerCase().endsWith(".qcm"))
+        .map(e => ({ nom: e.name, date: Date.parse(e.server_modified) }));
     },
 
     // Une copie mise de côté, un numéro ajouté si le nom est pris ; rien si elle n'existe pas.

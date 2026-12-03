@@ -62,5 +62,5 @@ export function tableau(classe, echeances, catalogue, ouvrir, identites = null, 
   return py.pyimport("pont_tableau").montrer(classe, echeances ?? "", catalogue ?? "", ouvrir, identites?.texte ?? "",
                                              prof?.identites_lire, prof?.identites_ecrire,
                                              prof?.echeances_lire, prof?.echeances_ecrire, prof?.fichier,
-                                             prof?.contestation);
+                                             prof?.contestation, prof?.essais);
 }
