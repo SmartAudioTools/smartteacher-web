@@ -316,7 +316,9 @@ export function service_worker(script, { cache = "qtpy6", pyodide, isoler = fals
     }).catch(erreur);
   }
   return (filtre = () => true) => {
-    const urls = performance.getEntriesByType("resource").map(r => r.name).filter(filtre);
+    // la page elle-même aussi (sans sa requête, la même pour toutes) : réseau coupé, sw.js la sert de ce cache, avec les
+    // fichiers de SA version (une page plus neuve n'y entre jamais : chaque version range dans le sien)
+    const urls = [location.origin + location.pathname, ...performance.getEntriesByType("resource").map(r => r.name).filter(filtre)];
     // à la version qui s'installe ou attend (sw.js : elle n'évince plus l'active) : c'est son cache que la visite suivante lira
     inscrit.then(r => (r.installing || r.waiting || r.active)?.postMessage(urls)).catch(erreur);
   };

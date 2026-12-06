@@ -73,7 +73,7 @@
 const PYODIDE_QT = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const PYODIDE = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const HOTE = "https://smartteacher.smartaudiotools.com/";
-const VERSION = "?v=1796503832";
+const VERSION = "?v=1796586029";
 const DROPBOX = "b244bHpmeG80bDc5aTZnIGttZV9RSjh4dmMwQUFBQUFBQUFBQVFzWlg1dkRYdnJSbktjUzhpdHZseTZDSEN6TW9NWk1UZ0oyNGh2bFNjLVk=";
 const ROUES_PYODIDE = [PYODIDE + "sqlite3-1.0.0-cp313-cp313-pyodide_2025_0_wasm32.whl"];
 window.etat = "en cours";
@@ -112,6 +112,24 @@ function message(texte, erreur = false) {
 // retéléchargeables (rien de l'élève : identité et copies sont dans localStorage et IndexedDB) : ils sont effacés, le
 // service worker désinscrit, la page rechargée UNE fois (sessionStorage garde contre la boucle). Avant l'épreuve seulement.
 const REPARER = "smartteacher-cache-repare";
+// [DAP-37] Le sujet, chiffré tel que reçu (aucune clé ni mot de passe), gardé dans le Cache Storage « smartteacher-sujets » à
+// chaque téléchargement réussi : réseau coupé pendant l'interrogation, la page rechargée (servie par sw.js) le relit ici ;
+// republié, il remplace le gardé dès que le réseau répond. Hors des caches « smartteacher?… » que reparer_le_cache efface.
+const SUJETS = "smartteacher-sujets";
+const coffre = () => window.caches ? caches.open(SUJETS) : Promise.reject(new Error("Cache Storage absent"));
+const adresse_gardee = nom => new URL("./sujet-garde/" + encodeURIComponent(nom), location.href).href;
+async function sujet_garde(nom, telecharger) {
+  try {
+    const octets = await telecharger(nom);
+    coffre().then(c => c.put(adresse_gardee(nom), new Response(octets))).catch(e => noter(`sujet non gardé : ${e?.message ?? e}`));
+    return octets;
+  } catch (erreur) {
+    const garde = await coffre().then(c => c.match(adresse_gardee(nom))).catch(() => undefined);
+    if (!garde) throw erreur;
+    noter(`sujet relu dans ce navigateur, réseau sans réponse (${erreur?.message ?? erreur})`);
+    return new Uint8Array(await garde.arrayBuffer());
+  }
+}
 async function reparer_le_cache() {
   if (!navigator.serviceWorker?.controller || !window.caches) return false;
   // hors ligne, le cache est peut-être sain et seul à servir la page : il ne s'efface que si le réseau répond
@@ -152,7 +170,8 @@ try {
     deplacer: prof.deplacer,
     presence: prof.presence,
     journal: prof.journal,  // la boîte noire d'une visite qui a gelé, dans Journaux/<classe>/ (pont_qt.envoyer_boite_noire)
-    fichier: prof.fichier,  // le bilan de l'année de l'élève (pont_qt.bilan_du_professeur)
+    // le bilan de l'année de l'élève (pont_qt.bilan_du_professeur) ; le sujet republié (pont_qt.actualiser), qui remplace le gardé
+    fichier: nom => nom === sujet ? sujet_garde(nom, prof.fichier) : prof.fichier(nom),
     version: prof.version,  // la version du sujet déposé, relue au changement de question (pont_qt.actualiser, W823)
     identites_lire: prof.identites_lire,
     identites_ecrire: prof.identites_ecrire,
@@ -197,8 +216,8 @@ try {
   $("#ligne-fichier").hidden = !!(sujet || classe);
   // Le sujet se télécharge pendant que Pyodide-Qt se charge (chez le professeur : jeton puis fichier, deux allers-retours
   // vers Dropbox) ; l'avancement de la préparation va jusqu'à 95 %, le sujet reçu fait le reste.
-  const octets = !sujet ? null : (prof ? prof.fichier(sujet) : fetch(sujet).then(async reponse => {
-    if (!reponse.ok) throw new Error(`${sujet} introuvable (${reponse.status})`);
+  const octets = !sujet ? null : sujet_garde(sujet, prof ? prof.fichier : nom => fetch(nom).then(async reponse => {
+    if (!reponse.ok) throw new Error(`${nom} introuvable (${reponse.status})`);
     return new Uint8Array(await reponse.arrayBuffer());
   }));
   octets?.catch(() => {});  // attendue plus bas : une erreur précoce n'est pas « non rattrapée »
@@ -234,7 +253,7 @@ try {
   preparee = true;
   try { sessionStorage.removeItem(REPARER); } catch {}
   const [qt, hote] = [PYODIDE_QT, HOTE].map(p => new URL(p, location.href).href);
-  garder(u => u.startsWith(qt) || u.startsWith(hote) && /\.(m?js|zip|whl|json|br)(\?|$)/.test(u));  // pas les sujets ni les cours
+  garder(u => u.startsWith(qt) || u.startsWith(hote) && /\.(m?js|zip|whl|json|br|gz)(\?|$)/.test(u));  // pas les sujets ni les cours ; les jumeaux .br et .gz (sw.js les range décompressés)
   if (classe) {
     $("#accueil").hidden = true;
     $("#epreuve").hidden = false;

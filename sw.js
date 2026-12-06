@@ -10,7 +10,8 @@
 // l'enregistrement car le service worker ne lit pas les constantes de la page) : un worker neuf demande les fichiers BRUTS
 // (pyodide.asm.wasm…) que la page n'a chargés que par leurs jumeaux (qtpy6web.js, en_jumeau) ; il les reçoit de l'entrée du
 // jumeau, sinon du réseau, rangés au premier passage — sans quoi chaque worker referait un aller-retour par fichier, et rien
-// hors ligne. Le reste (la page, les données de l'application) passe au réseau tel quel.
+// hors ligne. La page elle-même : réseau d'abord, ce cache s'il est coupé. Le reste (les données de l'application) passe
+// au réseau tel quel.
 // Venu de SmartTeacher le 05/10/2026 : ses deux moitiés (la page qui enregistre et range, ce fichier qui sert) vivaient dans
 // deux dépôts, et la régression de SmartTeacher rév. 546 (le jumeau .gz du moteur servi brut au worker) n'était vue par aucun
 // des deux ; tests/test_web.py, test_service_worker, la voit dans Blink et Firefox.
@@ -74,8 +75,16 @@ async function garde_du_cache(requete) {
     return {};
   }
 }
+// La page (navigation) : le réseau d'abord, pour qu'une version republiée soit vue ; réseau coupé, celle que la page a
+// confiée à CE cache (`garder` l'y met sans sa requête) : jamais une page d'une autre version que ses fichiers.
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
+  if (e.request.mode === "navigate") return e.respondWith(fetch(e.request).catch(async erreur => {
+    const { cache } = await garde_du_cache(e.request);
+    const garde = cache && await cache.match(e.request, { ignoreSearch: true }).catch(() => undefined);
+    if (garde) return garde;
+    throw erreur;
+  }).then(isoler));
   e.respondWith(garde_du_cache(e.request).then(async ({ cache, garde }) => {
     if (garde) return garde;
     const reponse = await fetch(e.request);
