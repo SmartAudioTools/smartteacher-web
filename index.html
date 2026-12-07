@@ -73,7 +73,7 @@
 const PYODIDE_QT = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const PYODIDE = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const HOTE = "https://smartteacher.smartaudiotools.com/";
-const VERSION = "?v=1796666241";
+const VERSION = "?v=1796670853";
 const DROPBOX = "b244bHpmeG80bDc5aTZnIGttZV9RSjh4dmMwQUFBQUFBQUFBQVFzWlg1dkRYdnJSbktjUzhpdHZseTZDSEN6TW9NWk1UZ0oyNGh2bFNjLVk=";
 const ROUES_PYODIDE = [PYODIDE + "sqlite3-1.0.0-cp313-cp313-pyodide_2025_0_wasm32.whl"];
 window.etat = "en cours";
@@ -181,6 +181,7 @@ try {
     page.amenagements = await amenagements;
     page.jugement = await jugement;
     page.creneaux = await creneaux;
+    if (catalogue) page.catalogue = (await catalogue) || "";  // les conseils de la note : leur bouton « Réviser » (pont_qt.ouvrir_revision)
     page.identites = (await identites) || null;
     $("#accueil").hidden = true;
     $("#epreuve").hidden = false;
@@ -204,6 +205,10 @@ try {
   const jugement = !classe && texte("jugement.txt");
   // et les cours de chaque classe (echeances.CRENEAUX) : une révision n'est sous anti-triche que pendant ceux de sa classe
   const creneaux = !classe && texte("creneaux.csv");
+  // ouverte depuis le portail : son catalogue décide des boutons « Réviser » des conseils, que le portail ouvre (?reviser=,
+  // [L-97]) ; lui seul tient le code de la classe
+  const catalogue = sujet && accueil.has("classe") && texte("tableau.json");
+  if (catalogue) page.reviser = notion => { const u = new URL(location.href); u.search = new URLSearchParams([...accueil, ["reviser", notion]]); location.assign(u); };
   // et le fichier d'empreintes, où l'accueil reconnaît l'élève à son mot de passe (lecteur.Accueil.identifier ; le tableau
   // le lit avec ses deux fichiers)
   const identites = !classe && prof && prof.identites_lire().catch(e => { noter(e); return null; });
@@ -257,7 +262,7 @@ try {
   if (classe) {
     $("#accueil").hidden = true;
     $("#epreuve").hidden = false;
-    const ouvrir = (lien, code, section, essai) => { const u = new URL(location.href); u.search = new URLSearchParams({ sujet: lien, ...(code && { code }), ...(section && { section }), ...(essai && { essai }), ...Object.fromEntries(accueil) }); location.assign(u); };
+    const ouvrir = (lien, code, section, essai, notion) => { const u = new URL(location.href); u.search = new URLSearchParams({ sujet: lien, ...(code && { code }), ...(section && { section }), ...(essai && { essai }), ...(notion && notion !== "[]" && { notion }), ...Object.fromEntries(accueil) }); location.assign(u); };
     const [echeances_classe, catalogue, empreintes] = await fichiers;
     tableau(classe, echeances_classe, catalogue, ouvrir, empreintes || null, prof || null);
     await page.etat("tableau");
