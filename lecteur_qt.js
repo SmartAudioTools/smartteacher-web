@@ -55,11 +55,13 @@ export function lancer(octets, eleve, page = {}, jeton = "", nom = "") {
 }
 
 // Le tableau de bord de la classe `classe` (?classe=) au lieu d'un sujet : pont_tableau.montrer, sur le texte des deux fichiers
-// du professeur (null : absent) ; `ouvrir(lien, code, section, essai)` : un bouton pressé, le chemin du .qcm dans son dossier et son code pour cette classe (`?code=`), et pour un « Réviser » la section pressée (`?section=`, liste JSON, que pont_qt.demarrer relit), et la série choisie dans son historique (`?essai=`, pont_qt.montrer) ; `identites` : le
-// fichier d'empreintes lu ({texte, rev}, ou null), `prof` : dropbox.js, où une première visite dépose, et où le professeur
-// écrit les réglages de ses sujets (echeances.csv), et d'où vient le bilan de l'année de l'élève (fichier). Rend "tableau".
-export function tableau(classe, echeances, catalogue, ouvrir, identites = null, prof = null) {
-  return py.pyimport("pont_tableau").montrer(classe, echeances ?? "", catalogue ?? "", ouvrir, identites?.texte ?? "",
+// du professeur (null : absent) ; `page` : ce que la page offre aux copies que ses boutons ouvrent dans cette même page,
+// fenêtres filles du portail (pont_qt.ouvrir_du_portail, les services de pont_qt.demarrer et `sujet(lien)`, [L-99]) ;
+// `identites` : le fichier d'empreintes lu ({texte, rev}, ou null), `prof` : dropbox.js, où une première visite dépose, et où
+// le professeur écrit les réglages de ses sujets (echeances.csv), et d'où vient le bilan de l'année de l'élève (fichier).
+// Rend "tableau".
+export function tableau(classe, echeances, catalogue, page, identites = null, prof = null) {
+  return py.pyimport("pont_tableau").montrer(classe, echeances ?? "", catalogue ?? "", page, identites?.texte ?? "",
                                              prof?.identites_lire, prof?.identites_ecrire,
                                              prof?.echeances_lire, prof?.echeances_ecrire, prof?.fichier,
                                              prof?.contestation, prof?.essais);

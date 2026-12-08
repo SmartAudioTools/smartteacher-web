@@ -57,8 +57,9 @@
 // la boîte du lecteur lui-même (lecteur.Accueil), dans le canevas, la même qu'en natif. La page charge Pyodide, fournit le
 // sujet et, déployée (DROPBOX : le dossier d'application Dropbox du professeur, dropbox.js), fait passer les copies (pont_qt) :
 //   ?sujet=x.qcm : le sujet à côté de la page, ou dans le dossier Dropbox du professeur (sinon l'élève choisit le fichier) ;
-//   ?classe=2nd 5 : le tableau de bord de la classe (tableau_eleves.py), chaque sujet prévu avec son bouton, qui rouvre la page
-//                   sur ?sujet= ; l'adresse fixe que l'élève met en favori ou en page d'accueil ;
+//   ?classe=2nd 5 : le tableau de bord de la classe (tableau_eleves.py), chaque sujet prévu avec son bouton, qui ouvre sa
+//                   copie dans cette même page, fenêtre fille du tableau, sans la recharger ([L-99]) ; l'adresse fixe que
+//                   l'élève met en favori ou en page d'accueil ;
 //     x.report : le bilan d'un élève (bilans.py fichiers), en clair ou ouvert par son mot de passe, au lieu de l'épreuve ;
 //   ?eleve=Nom Prénom : l'épreuve commence sans passer par l'accueil (la sonde, l'essai de déploiement).
 // window.etat : "en cours", puis "accueil", "epreuve" ou "erreur" (ce que lit qtpy6.web.sonde) ; window.envoi : {date, chemin} du
@@ -73,7 +74,7 @@
 const PYODIDE_QT = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const PYODIDE = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const HOTE = "https://smartteacher.smartaudiotools.com/";
-const VERSION = "?v=1796687671";
+const VERSION = "?v=1796714398";
 const DROPBOX = "b244bHpmeG80bDc5aTZnIGttZV9RSjh4dmMwQUFBQUFBQUFBQVFzWlg1dkRYdnJSbktjUzhpdHZseTZDSEN6TW9NWk1UZ0oyNGh2bFNjLVk=";
 const ROUES_PYODIDE = [PYODIDE + "sqlite3-1.0.0-cp313-cp313-pyodide_2025_0_wasm32.whl"];
 window.etat = "en cours";
@@ -156,9 +157,11 @@ try {
   // application, dont ceux d'avant le 05/10/2026 (« smartteacher?v=… »), effacés à l'activation.
   const garder = VERSION ? service_worker(HOTE + "sw.js" + VERSION, { cache: "smartteacher", pyodide: PYODIDE, erreur: noter }) : () => {};
   const sur_ligne = params.has("journal") ? l => { $("#journal").hidden = false; $("#journal").textContent += l + "\n"; } : undefined;
-  // Ce que la page offre au pont (pont_qt.demarrer) : le lien de la copie, l'état pour la sonde, une ligne de statut pour
-  // l'élève, et chez le professeur la copie qui part et qui revient (dropbox.js : lire, ecrire, deplacer) ; le cours, à côté du
-  // sujet (chez le professeur, ou par l'adresse du sujet).
+  // Ce que la page offre au pont (pont_qt.demarrer, et aux copies que le portail ouvre dans cette même page,
+  // pont_qt.ouvrir_du_portail, [L-99]) : le lien de la copie, l'état pour la sonde, une ligne de statut pour l'élève, et chez
+  // le professeur la copie qui part et qui revient (dropbox.js : lire, ecrire, deplacer) ; les sujets (sujet) et leur cours,
+  // à côté de chacun (chez le professeur, ou par l'adresse du sujet).
+  const gardes = new Set();  // les sujets ouverts, gardés pour le réseau coupé ([DAP-37]) : leur relecture remplace le gardé
   const page = {
     lien: $("#telecharger"),
     etat: async e => { await rendu(); print(`${e} : canevas ${$("#qt").clientWidth} x ${$("#qt").clientHeight}`); window.etat = e; },
@@ -171,60 +174,61 @@ try {
     presence: prof.presence,
     journal: prof.journal,  // la boîte noire d'une visite qui a gelé, dans Journaux/<classe>/ (pont_qt.envoyer_boite_noire)
     // le bilan de l'année de l'élève (pont_qt.bilan_du_professeur) ; le sujet republié (pont_qt.actualiser), qui remplace le gardé
-    fichier: nom => nom === sujet ? sujet_garde(nom, prof.fichier) : prof.fichier(nom),
+    fichier: nom => gardes.has(nom) ? sujet_garde(nom, prof.fichier) : prof.fichier(nom),
     version: prof.version,  // la version du sujet déposé, relue au changement de question (pont_qt.actualiser, W823)
     identites_lire: prof.identites_lire,
     identites_ecrire: prof.identites_ecrire,
   });
-  const commencer = async (octets, nom) => {
+  // les fichiers lus pendant le chargement, posés dans la page avant le premier sujet, ouvert seul ou par le portail
+  const garnir = async () => {
     page.echeances = await echeances;
     page.amenagements = await amenagements;
     page.jugement = await jugement;
     page.creneaux = await creneaux;
-    if (catalogue) page.catalogue = (await catalogue) || "";  // les conseils de la note : leur bouton « Réviser » (pont_qt.ouvrir_revision)
+    page.notions = (await notions) || "";  // les notions d'aujourd'hui des questions (tableau_eleves.NOTIONS, [L-98])
     page.identites = (await identites) || null;
+  };
+  const commencer = async (octets, nom) => {
+    await garnir();
     $("#accueil").hidden = true;
     $("#epreuve").hidden = false;
     return lancer(octets, params.get("eleve"), page, params.get("code"), nom);  // une promesse : son échec va au catch
   };
   const sujet = params.get("sujet"), classe = !sujet && params.get("classe");
-  // l'adresse de l'accueil de la classe, que l'accueil laisse à côté de ?sujet= (ouvrir, plus bas) : la maison de la copie y
-  // ramène (pont_qt.afficher ; le professeur, 19/11/2026, W811 : « on peut pas retourner sur le Home facilement »)
-  const accueil = new URLSearchParams([...params].filter(([k]) => k === "classe" || k === "cle"));
-  if (sujet && accueil.has("classe")) page.accueil = () => { const u = new URL(location.href); u.search = accueil; location.assign(u); };
   // ?classe= : les deux fichiers du tableau, lus pendant que Pyodide-Qt se charge, chez le professeur (sans lui, à côté de la
   // page) ; un fichier illisible vaut absent, le tableau le dit vide plutôt que de ne rien montrer
   const texte = nom => (prof ? prof.racine(nom) : fetch(nom).then(r => r.ok ? r.text() : null)).catch(e => { noter(e); return null; });
-  const fichiers = classe && Promise.all([texte("echeances.csv"), texte("tableau.json"),
-    prof && prof.identites_lire().catch(e => { noter(e); return null; })]);
-  // un sujet : le fichier d'échéances, lu lui aussi pendant le chargement, que l'accueil fait gagner sur le code (pont_qt.demarrer)
-  const echeances = !classe && texte("echeances.csv");
+  // le fichier d'échéances, lu lui aussi pendant le chargement, que l'accueil fait gagner sur le code (pont_qt.demarrer)
+  const echeances = texte("echeances.csv");
+  // et le fichier d'empreintes, où l'accueil reconnaît l'élève à son mot de passe (lecteur.Accueil.identifier), et le tableau
+  const identites = prof && prof.identites_lire().catch(e => { noter(e); return null; });
+  const fichiers = classe && Promise.all([echeances, texte("tableau.json"), identites]);
   // et la table des aménagements que le lecteur applique à l'élève (amenagements_lecteur : durée, énoncé simplifié, corps)
-  const amenagements = !classe && texte("amenagements.json");
+  const amenagements = texte("amenagements.json");
   // et la clé du modèle qui note (cle_jugement), qui prime sur celle du sujet : changer de clé ne redéploie aucun sujet (W782)
-  const jugement = !classe && texte("jugement.txt");
+  const jugement = texte("jugement.txt");
   // et les cours de chaque classe (echeances.CRENEAUX) : une révision n'est sous anti-triche que pendant ceux de sa classe
-  const creneaux = !classe && texte("creneaux.csv");
-  // ouverte depuis le portail : son catalogue décide des boutons « Réviser » des conseils, que le portail ouvre (?reviser=,
-  // [L-97]) ; lui seul tient le code de la classe
-  const catalogue = sujet && accueil.has("classe") && texte("tableau.json");
-  if (catalogue) page.reviser = notion => { const u = new URL(location.href); u.search = new URLSearchParams([...accueil, ["reviser", notion]]); location.assign(u); };
-  // et le fichier d'empreintes, où l'accueil reconnaît l'élève à son mot de passe (lecteur.Accueil.identifier ; le tableau
-  // le lit avec ses deux fichiers)
-  const identites = !classe && prof && prof.identites_lire().catch(e => { noter(e); return null; });
+  const creneaux = texte("creneaux.csv");
+  // et les notions d'aujourd'hui des questions des banques, publiées à côté (tableau_eleves.NOTIONS) : les conseils de la
+  // note d'un sujet ouvert seul ; le portail les lit lui-même pour ses copies (tableau_eleves.Portail.preparer_copie)
+  const notions = !classe && texte("notions.json");
   // relu pendant l'épreuve, et à l'échéance avant de rendre la copie (lecteur.Lecteur.relire) : une échéance repoussée y vaut
   page.relire_echeances = () => texte("echeances.csv");
-  if (sujet) page.cours = prof ? chemin => prof.cours(sujet, chemin) : async chemin => {
-    const reponse = await fetch(new URL(chemin, new URL(sujet, location.href)));
+  // un sujet du dossier du professeur (sans lui, à côté de la page), gardé dans ce navigateur pour le réseau coupé
+  const telecharger = prof ? prof.fichier : nom => fetch(nom).then(async reponse => {
+    if (!reponse.ok) throw new Error(`${nom} introuvable (${reponse.status})`);
+    return new Uint8Array(await reponse.arrayBuffer());
+  });
+  page.sujet = nom => { gardes.add(nom); return sujet_garde(nom, telecharger); };
+  // le cours d'un sujet (nom : celui de la copie, Copie.source ; vide, le sujet de la page), à côté de lui
+  if (sujet || classe) page.cours = prof ? (nom, chemin) => prof.cours(nom || sujet, chemin) : async (nom, chemin) => {
+    const reponse = await fetch(new URL(chemin, new URL(nom || sujet, location.href)));
     return reponse.ok ? new Uint8Array(await reponse.arrayBuffer()) : null;
   };
   $("#ligne-fichier").hidden = !!(sujet || classe);
   // Le sujet se télécharge pendant que Pyodide-Qt se charge (chez le professeur : jeton puis fichier, deux allers-retours
   // vers Dropbox) ; l'avancement de la préparation va jusqu'à 95 %, le sujet reçu fait le reste.
-  const octets = !sujet ? null : sujet_garde(sujet, prof ? prof.fichier : nom => fetch(nom).then(async reponse => {
-    if (!reponse.ok) throw new Error(`${nom} introuvable (${reponse.status})`);
-    return new Uint8Array(await reponse.arrayBuffer());
-  }));
+  const octets = !sujet ? null : page.sujet(sujet);
   octets?.catch(() => {});  // attendue plus bas : une erreur précoce n'est pas « non rattrapée »
   const avancer = f => { $("#message").style.setProperty("--p", f); $("#message").dataset.pourcent = `${(Math.floor(f * 1000) / 10).toFixed(1).replace(".", ",")} %`; };
   const prete = preparer($("#qt"), { indexURL: PYODIDE_QT, pyodide: PYODIDE, roues_pyodide: ROUES_PYODIDE, sur_ligne, progres: f => avancer(0.95 * f) });
@@ -250,7 +254,7 @@ try {
   // pas malgré les nouveaux essais : le professeur le sait tout de suite, dans Journaux/<classe>/, avec le navigateur ;
   // l'élève, lui, lit ce qu'il doit faire (echec). Élèves du 22/11/2026, W925 et W955.
   prete.catch(e => {
-    const c = classe || accueil.get("classe");
+    const c = classe || params.get("classe");
     if (["NavigateurSansJSPI", "TelechargementImpossible"].includes(e?.name) && prof && c)
       deposer(c, classe ? "accueil" : sujet.split("/").pop().replace(/\.qcm$/, ""), `${e.message}\nnavigateur : ${navigator.userAgent}${e.detail ? `\n${e.detail}` : ""}`);
   });
@@ -262,9 +266,9 @@ try {
   if (classe) {
     $("#accueil").hidden = true;
     $("#epreuve").hidden = false;
-    const ouvrir = (lien, code, section, essai, notion) => { const u = new URL(location.href); u.search = new URLSearchParams({ sujet: lien, ...(code && { code }), ...(section && { section }), ...(essai && { essai }), ...(notion && notion !== "[]" && { notion }), ...Object.fromEntries(accueil) }); location.assign(u); };
     const [echeances_classe, catalogue, empreintes] = await fichiers;
-    tableau(classe, echeances_classe, catalogue, ouvrir, empreintes || null, prof || null);
+    await garnir();  // ce que les copies ouvertes par le portail trouvent dans la page, comme un sujet ouvert seul
+    tableau(classe, echeances_classe, catalogue, page, empreintes || null, prof || null);
     await page.etat("tableau");
   } else if (sujet) {
     await commencer(await octets, sujet);
