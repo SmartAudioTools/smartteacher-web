@@ -41,8 +41,15 @@ export async function preparer(conteneur, { sur_ligne, progres, indexURL = "./py
   });
   pont = py.pyimport("pont_qt");
   pont.configurer(pyodide, roues_pyodide);
+  en_python = py.pyimport("qtpy6.web").page_python;
   return py;
 }
+
+// Un objet de la page (ses données, ses fonctions) vu en Python par le pont : null devient None, un Uint8Array des
+// octets, un objet {…} un SimpleNamespace, une promesse une coroutine (qtpy6.web.page_python). Le pont reçoit ainsi les
+// mêmes valeurs qu'en natif, où dropbox_eleve.Professeur lui offre ces services ([DAP-33]).
+let en_python;
+const python = (objet) => (objet == null ? objet : en_python(objet));
 
 // Le sujet (octets d'un .qcm) : l'accueil du lecteur, ou l'épreuve si `eleve` (« Nom Prénom ») est connu et que le sujet
 // s'ouvre sans code. `page` : ce que la page offre au pont, lien de téléchargement, état, statut, copie chez le professeur
@@ -51,7 +58,7 @@ export async function preparer(conteneur, { sur_ligne, progres, indexURL = "./py
 // Appel PROMETTANT (callPromising, comme le lancer de qtpy6web.js) : l'accueil y attend l'heure en ligne (horloge.demarrer,
 // un QEventLoop.exec) ; appelé tel quel, rien n'y suspendait et l'heure de l'ordinateur jugeait la date du code (B3, W486).
 export function lancer(octets, eleve, page = {}, jeton = "", nom = "") {
-  return pont.demarrer.callPromising(octets, eleve || "", page, jeton || "", nom || "");
+  return pont.demarrer.callPromising(octets, eleve || "", python(page), jeton || "", nom || "");
 }
 
 // Le tableau de bord de la classe `classe` (?classe=) au lieu d'un sujet : pont_tableau.montrer, sur le texte des deux fichiers
@@ -61,7 +68,8 @@ export function lancer(octets, eleve, page = {}, jeton = "", nom = "") {
 // le professeur écrit les réglages de ses sujets (echeances.csv), et d'où vient le bilan de l'année de l'élève (fichier).
 // Rend "tableau".
 export function tableau(classe, echeances, catalogue, page, identites = null, prof = null) {
-  return py.pyimport("pont_tableau").montrer(classe, echeances ?? "", catalogue ?? "", page, identites?.texte ?? "",
+  prof = python(prof);
+  return py.pyimport("pont_tableau").montrer(classe, echeances ?? "", catalogue ?? "", python(page), identites?.texte ?? "",
                                              prof?.identites_lire, prof?.identites_ecrire,
                                              prof?.echeances_lire, prof?.echeances_ecrire, prof?.fichier,
                                              prof?.contestation, prof?.essais);

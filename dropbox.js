@@ -160,18 +160,20 @@ export function professeur(cle) {
     // jusqu'au 08/11/2026, le professeur : « les boutons de cours (pdf et diaporama) ne trouvent pas les cours »), quel que
     // soit le paramètre de la page. Aussi le témoin de présence d'une copie d'un niveau (« <sujet> [<élève>]….etat.json »,
     // ``presence``), d'où l'accueil tire les jauges et la fin de chaque TP (tableau_eleves.lire_temoins, [APE-24]) : refusé
-    // jusqu'au 23/11/2026 ([L-55], 80 « chemin refusé » dans les journaux des élèves) ; aucun autre .json.
+    // jusqu'au 23/11/2026 ([L-55], 80 « chemin refusé » dans les journaux des élèves) ; et les ordres du plan de classe à côté
+    // d'un sujet (« <sujet>.ordres.json », pont_qt.lire_ordres, [L-33], signés par le professeur) ; aucun autre .json.
     async fichier(sujet) {
-      const r = await lire("/" + sur(`^(${NIVEAU}.+/)?[^/\\\\]+\\.(qcm|report)$|^${NIVEAU}.+\\.pdf$|^${NIVEAU}${COPIE.slice(2)}etat\\.json$`, sujet));
+      const r = await lire("/" + sur(`^(${NIVEAU}.+/)?[^/\\\\]+\\.(qcm|report|ordres\\.json)$|^${NIVEAU}.+\\.pdf$|^${NIVEAU}${COPIE.slice(2)}etat\\.json$`, sujet));
       if (!r) throw new Error(sujet + " introuvable dans le dossier Dropbox du professeur");
       return new Uint8Array(await r.arrayBuffer());
     },
 
     // La version d'un sujet que ``fichier`` sert (le « rev » de Dropbox, qui change à chaque dépôt), sans ses octets : le
     // lecteur la relit quand l'élève change de question, et ne télécharge le sujet que si elle a changé (pont_qt.actualiser,
-    // W823 : un énoncé corrigé pendant le cours atteint les copies ouvertes) ; null s'il n'existe plus.
+    // W823 : un énoncé corrigé pendant le cours atteint les copies ouvertes), ou celle de ses ordres (pont_qt.lire_ordres) ; null
+    // s'il n'existe plus.
     async version(sujet) {
-      const r = await appel("files/get_metadata", { path: "/" + sur(`^(${NIVEAU}.+/)?[^/\\\\]+\\.qcm$`, sujet) });
+      const r = await appel("files/get_metadata", { path: "/" + sur(`^(${NIVEAU}.+/)?[^/\\\\]+\\.(qcm|ordres\\.json)$`, sujet) });
       return r && (await r.json()).rev;
     },
 

@@ -74,8 +74,10 @@
 const PYODIDE_QT = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const PYODIDE = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const HOTE = "https://smartteacher.smartaudiotools.com/";
-const VERSION = "?v=1796751957";
+const VERSION = "?v=1796810764";
 const DROPBOX = "b244bHpmeG80bDc5aTZnIGttZV9RSjh4dmMwQUFBQUFBQUFBQVFzWlg1dkRYdnJSbktjUzhpdHZseTZDSEN6TW9NWk1UZ0oyNGh2bFNjLVk=";
+// déployée avec relais ([JDP-1]) : « <adresse du Worker> <publique X25519 du relais> » ; la page n'a alors plus DROPBOX
+const RELAIS = "";
 const ROUES_PYODIDE = [PYODIDE + "sqlite3-1.0.0-cp313-cp313-pyodide_2025_0_wasm32.whl"];
 window.etat = "en cours";
 const params = new URLSearchParams(location.search);
@@ -148,7 +150,8 @@ let preparee = false;
 $("#identite").onsubmit = e => e.preventDefault();  // Entrée dans la page ne la recharge pas
 try {
   const [{ preparer, lancer, tableau, print, rendu, service_worker }, prof] = await Promise.all([import(HOTE + "lecteur_qt.js" + VERSION),
-    DROPBOX && import(HOTE + "dropbox.js" + VERSION).then(m => m.professeur(DROPBOX))]);
+    RELAIS ? import(HOTE + "relais.js" + VERSION).then(m => m.relais(...RELAIS.split(" ")))
+      : DROPBOX && import(HOTE + "dropbox.js" + VERSION).then(m => m.professeur(DROPBOX))]);
   // La page déployée confie au service worker de qtpy6 (sw.js, déposé à côté par construire.py) Pyodide-Qt et les fichiers de
   // l'hôte qu'elle vient de charger : le QCM suivant les aura sans aucune requête. Pas en développement (VERSION vide) : un
   // cache y servirait des fichiers périmés. pyodide : le Pyodide des workers (le même Pyodide-Qt que la page), dont sw.js
@@ -178,6 +181,7 @@ try {
     version: prof.version,  // la version du sujet déposé, relue au changement de question (pont_qt.actualiser, W823)
     identites_lire: prof.identites_lire,
     identites_ecrire: prof.identites_ecrire,
+    signataire: prof.signataire,  // relais.js seul : l'élève entré signe ses écritures (pont_qt, à l'accueil)
   });
   // les fichiers lus pendant le chargement, posés dans la page avant le premier sujet, ouvert seul ou par le portail
   const garnir = async () => {
