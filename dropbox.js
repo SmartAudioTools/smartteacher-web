@@ -310,5 +310,31 @@ export function professeur(cle) {
       delete renommees[de.toLowerCase()];
       return r;
     },
+
+    // [L-27] Pour la coche automatique du relais seule (``coche`` de ../relais/worker.js, hors de OPERATIONS : la page ne les
+    // appelle pas). Les témoins de présence (« <sujet> [<élève>]….etat.json ») des copies d'un TP, ``sujet`` sa case
+    // d'echeances.csv (« Seconde/…/TP01 », sans .qcm), dans le dossier de la classe s'il existe, sinon dans celui du sujet
+    // (codes.chemin_copie : la classe n'a son dossier que si le sujet en vise plusieurs) : [{nom, date (ms, horloge de
+    // Dropbox), texte}], seulement ceux modifiés depuis ``depuis`` (ms), lus ensemble.
+    async temoins(sujet, classe, depuis) {
+      const base = "/" + sur(`^${NIVEAU}[^\\\\]+$`, sujet);
+      const entrees = (await contenu(base + "/" + nom_de_fichier(classe))) || (await contenu(base)) || [];
+      const recents = entrees.filter(e => e[".tag"] === "file" && /\[[^/]*\][^/]*\.etat\.json$/.test(e.name)
+                                          && Date.parse(e.server_modified) >= depuis);
+      return Promise.all(recents.map(async e => ({ nom: e.name, date: Date.parse(e.server_modified),
+                                                   texte: await (await lire(e.path_display)).text() })));
+    },
+
+    // La décision de coche d'un TP pour une classe, « <sujet>/<classe>.coche.json » à côté de ses copies : son texte, ou
+    // null. Écrite une fois (mode add, sans renommage) : null si une autre l'a écrite entre-temps (``coche`` la relit alors).
+    async coche_lire(sujet, classe) {
+      const r = await lire("/" + sur(`^${NIVEAU}[^\\\\]+$`, sujet) + "/" + nom_de_fichier(classe) + ".coche.json");
+      return r && await r.text();
+    },
+    async coche_ecrire(sujet, classe, texte) {
+      const chemin = "/" + sur(`^${NIVEAU}[^\\\\]+$`, sujet) + "/" + nom_de_fichier(classe) + ".coche.json";
+      const r = await appel("files/upload", { path: chemin, mode: "add", autorename: false, mute: true }, texte, true);
+      return r && true;
+    },
   };
 }

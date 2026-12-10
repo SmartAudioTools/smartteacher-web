@@ -74,7 +74,7 @@
 const PYODIDE_QT = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const PYODIDE = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const HOTE = "https://smartteacher.smartaudiotools.com/";
-const VERSION = "?v=1796853638";
+const VERSION = "?v=1796894180";
 const DROPBOX = "b244bHpmeG80bDc5aTZnIGttZV9RSjh4dmMwQUFBQUFBQUFBQVFzWlg1dkRYdnJSbktjUzhpdHZseTZDSEN6TW9NWk1UZ0oyNGh2bFNjLVk=";
 // déployée avec relais ([JDP-1]) : « <adresse du Worker> <publique X25519 du relais> » ; la page n'a alors plus DROPBOX
 const RELAIS = "";
@@ -218,6 +218,8 @@ try {
   const notions = !classe && texte("notions.json");
   // relu pendant l'épreuve, et à l'échéance avant de rendre la copie (lecteur.Lecteur.relire) : une échéance repoussée y vaut
   page.relire_echeances = () => texte("echeances.csv");
+  // [L-27] la coche automatique du cours suivant, que seul le relais décide (web/relais/worker.js, ``coche``)
+  if (prof && prof.coche) page.coche = (sujet, classe) => prof.coche(sujet, classe);
   // un sujet du dossier du professeur (sans lui, à côté de la page), gardé dans ce navigateur pour le réseau coupé
   const telecharger = prof ? prof.fichier : nom => fetch(nom).then(async reponse => {
     if (!reponse.ok) throw new Error(`${nom} introuvable (${reponse.status})`);

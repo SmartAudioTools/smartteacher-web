@@ -13,7 +13,7 @@ import { appeler } from "./dropbox.js";
 // L'indice de l'argument porté par le corps (le texte écrit), -1 : aucun.
 export const OPERATIONS = {
   fichier: -1, version: -1, racine: -1, cours: -1, lire: -1, essais: -1,
-  erreurs_lire: -1, identites_lire: -1, echeances_lire: -1,
+  erreurs_lire: -1, identites_lire: -1, echeances_lire: -1, coche: -1,
   ecrire: 1, deplacer: -1, presence: 1, journal: 3, contestation: 1,
   erreurs_ecrire: 1, identites_ecrire: 0, echeances_ecrire: 0,
 };
