@@ -161,9 +161,11 @@ export function professeur(cle) {
     // soit le paramètre de la page. Aussi le témoin de présence d'une copie d'un niveau (« <sujet> [<élève>]….etat.json »,
     // ``presence``), d'où l'accueil tire les jauges et la fin de chaque TP (tableau_eleves.lire_temoins, [APE-24]) : refusé
     // jusqu'au 23/11/2026 ([L-55], 80 « chemin refusé » dans les journaux des élèves) ; et les ordres du plan de classe à côté
-    // d'un sujet (« <sujet>.ordres.json », pont_qt.lire_ordres, [L-33], signés par le professeur) ; aucun autre .json.
+    // d'un sujet (« <sujet>.ordres.json », pont_qt.lire_ordres, [L-33], signés par le professeur) ; et, à la racine, les
+    // notions d'aujourd'hui des questions (tableau_eleves.NOTIONS), que le portail lit pour les conseils de chaque copie :
+    // refusées jusqu'au 11/12/2026 (« bilan notions.json : chemin refusé » à chaque ouverture, W1487) ; aucun autre .json.
     async fichier(sujet) {
-      const r = await lire("/" + sur(`^(${NIVEAU}.+/)?[^/\\\\]+\\.(qcm|report|ordres\\.json)$|^${NIVEAU}.+\\.pdf$|^${NIVEAU}${COPIE.slice(2)}etat\\.json$`, sujet));
+      const r = await lire("/" + sur(`^(${NIVEAU}.+/)?[^/\\\\]+\\.(qcm|report|ordres\\.json)$|^${NIVEAU}.+\\.pdf$|^${NIVEAU}${COPIE.slice(2)}etat\\.json$|^notions\\.json$`, sujet));
       if (!r) throw new Error(sujet + " introuvable dans le dossier Dropbox du professeur");
       return new Uint8Array(await r.arrayBuffer());
     },
