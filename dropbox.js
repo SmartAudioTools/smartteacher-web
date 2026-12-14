@@ -230,7 +230,7 @@ export function professeur(cle) {
       await appel("files/upload", { path: sur(COPIE + "etat\\.json$", chemin), mode: "overwrite", mute: true }, texte);
     },
 
-    // La boîte noire d'une visite qui a planté ou gelé (qtpy6.web.boite_noire), dans le dossier Journaux de la classe, jamais
+    // La boîte noire d'une visite qui a planté ou gelé (qtpy6.boite_noire), dans le dossier Journaux de la classe, jamais
     // dans les dossiers des TP (demande du professeur, 20/11/2026, W836 : « Pour moi ça pollue le dossier des TP ») :
     // « Journaux/<classe>/<date> [<élève>] <vue>.journal.txt », renommée plutôt qu'écrasée (une par plantage). L'envoient
     // l'accueil de la classe qui suit le plantage (page.html, ?classe=) et le TP rouvert après un gel (pont_qt.envoyer_boite_noire).

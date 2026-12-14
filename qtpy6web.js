@@ -97,7 +97,7 @@ export function print(m) {
 // navigateurs des élèves […] serait-il possible d'avoir un log ou autre pour pouvoir diagnostiquer et débuguer ? »). Elle
 // note les lignes du journal (print), les erreurs JS et promesses rejetées, l'onglet caché ou montré, le plein écran,
 // la page sans main rendue plus de SEUIL_GEL (le fil de la page bloqué : l'intervalle n'a pas pu tourner), et la boucle de
-// Qt arrêtée alors que la page tourne (`battement_qt`, qu'un QTimer de qtpy6.web.boite_noire appelle), avec l'état des
+// Qt arrêtée alors que la page tourne (`battement_qt`, qu'un QTimer de qtpy6.boite_noire appelle), avec l'état des
 // suspensions de `boucles_qt`. La visite suivante de la même page la lit (`boite_noire_precedente`) : `fin` nul et
 // `vivant` ancien disent une page tuée sans pagehide, un fil bloqué jusqu'au bout. L'application décide où l'envoyer.
 const BOITE = "qtpy6.boite_noire:" + location.pathname, SEUIL_GEL = 3000, LIGNES = 400, LONGUEUR = 1000;
@@ -230,13 +230,13 @@ export function ouvrir_boite_noire() {
   window.addEventListener("blur", () => noter("page sans le focus"));
   window.addEventListener("focus", () => noter("page avec le focus"));
   window.addEventListener("pagehide", () => { boite.fin = Date.now(); noter("page quittée"); sceller(); });
-  // ce que qtpy6.web.boite_noire appelle. Une ligne de l'application est scellée aussitôt : rare (un geste de l'élève, un
+  // ce que qtpy6.boite_noire appelle. Une ligne de l'application est scellée aussitôt : rare (un geste de l'élève, un
   // refus du stockage), elle précède souvent le travail qui bloque le fil et tue la page avant le tic suivant ([L-79]
   // SmartTeacher : morte 2 s après « feuille 1 : soumise », trois fois, sans rien de noté entre les deux).
   window.qtpy6BoiteNoire = { battement_qt, precedente: boite_noire_precedente, noter: m => { noter(String(m)); sceller(); } };
 }
 
-// Un battement de la boucle de Qt (un QTimer de qtpy6.web.boite_noire) : la boîte sait que Qt tourne encore.
+// Un battement de la boucle de Qt (un QTimer de qtpy6.boite_noire) : la boîte sait que Qt tourne encore.
 export function battement_qt() { boite.qt = Date.now(); }
 
 // La boîte de la visite précédente de cette page, en texte (null s'il n'y en a pas) : en tête, si la page a été quittée
