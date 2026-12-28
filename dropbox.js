@@ -92,8 +92,9 @@ export function professeur(cle) {
 
   // Un appel de l'API : null si le fichier n'existe pas (409 …not_found…), la réponse sinon. En-tête Dropbox-API-Arg en ASCII
   // pur, comme Dropbox l'exige : les accents des noms d'élèves y passent en \uXXXX.
-  // ``conflit`` : un 409 « conflict » (écriture sur une version périmée) rend aussi null.
-  async function appel(route, arg, corps, conflit = false) {
+  // ``conflit`` : un 409 « conflict » (écriture sur une version périmée) rend aussi null. ``keepalive`` : la requête survit
+  // au déchargement de la page (64 Kio au plus en vol), pour le témoin d'une sortie (``presence``).
+  async function appel(route, arg, corps, conflit = false, keepalive = false) {
     const contenu = !/^files\/(move|list_folder|get_metadata)/.test(route);
     for (let essai = 0; ; essai++) {
       const entetes = { Authorization: "Bearer " + await jeton() };
@@ -104,7 +105,7 @@ export function professeur(cle) {
         entetes["Content-Type"] = "application/json";
         corps = JSON.stringify(arg);
       }
-      const r = await appeler(`https://${contenu ? "content" : "api"}.dropboxapi.com/2/${route}`, { method: "POST", headers: entetes, body: corps });
+      const r = await appeler(`https://${contenu ? "content" : "api"}.dropboxapi.com/2/${route}`, { method: "POST", headers: entetes, body: corps, keepalive });
       if (r.status === 401 && !essai) { acces = null; continue; }
       if (r.ok) return r;
       const erreur = await r.text();
@@ -226,8 +227,10 @@ export function professeur(cle) {
 
     // Le témoin de présence de l'élève (pont_qt.envoyer_presence), à côté de sa copie : un petit JSON que le plan de classe du
     // professeur lit par l'API Dropbox (plan_de_classe/suivi.py, longpoll), et que l'accueil de l'élève relit par ``fichier``.
-    async presence(chemin, texte) {
-      await appel("files/upload", { path: sur(COPIE + "etat\\.json$", chemin), mode: "overwrite", mute: true }, texte);
+    // ``partante`` (une sortie, [FRAS-6] : pont_qt.envoyer_temoin) : fetch keepalive, qui part encore la page fermée ; le
+    // fetch est lancé dans l'appel même (jeton en cache : un await de microtâche), donc pendant ``pagehide``.
+    async presence(chemin, texte, partante = false) {
+      await appel("files/upload", { path: sur(COPIE + "etat\\.json$", chemin), mode: "overwrite", mute: true }, texte, false, partante);
     },
 
     // La boîte noire d'une visite qui a planté ou gelé (qtpy6.boite_noire), dans le dossier Journaux de la classe, jamais

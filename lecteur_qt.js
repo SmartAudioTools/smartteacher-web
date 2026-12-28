@@ -8,9 +8,9 @@
 // tailles.json (construire.py) : les octets des gros fichiers, d'où l'avancement (``progres(fraction)`` de qtpy6web.js) ; s'il manque, le chargement se fait quand même.
 // Le canevas de chaque fenêtre Qt est créé avec willReadFrequently par qtpy6web.js (?lecture=0 pour comparer).
 const ICI = new URL(".", import.meta.url).href, VERSION = new URL(import.meta.url).search;
-const [{ preparer: preparer_qt, print, rendu, service_worker }, tailles] = await Promise.all([import("./qtpy6web.js" + VERSION),
+const [{ preparer: preparer_qt, print, rendu, service_worker, recharger_une_fois, rechargerait }, tailles] = await Promise.all([import("./qtpy6web.js" + VERSION),
   fetch(ICI + "tailles.json" + VERSION).then(r => r.ok ? r.json() : {}).catch(() => ({}))]);
-export { print, rendu, service_worker };
+export { print, rendu, service_worker, recharger_une_fois, rechargerait };  // [SE-32] la garde de rechargement de qtpy6, pour page.html
 // Qt (pyside_agrege.so) : l'enveloppe pyodide.mjs le demande par son jumeau, NOM.br ou NOM.gz selon ce que le navigateur
 // décompresse (même test qu'elle), NOM à défaut ; seule la taille de celui-là reste, sinon l'avancement des octets
 // attendrait un fichier jamais demandé

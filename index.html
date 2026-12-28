@@ -74,7 +74,7 @@
 const PYODIDE_QT = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const PYODIDE = "https://smartaudiotools.github.io/qtpy6/pyodide-qt/";
 const HOTE = "https://smartteacher.smartaudiotools.com/";
-const VERSION = "?v=1797929287";
+const VERSION = "?v=1798470541";
 const DROPBOX = "b244bHpmeG80bDc5aTZnIGttZV9RSjh4dmMwQUFBQUFBQUFBQVFzWlg1dkRYdnJSbktjUzhpdHZseTZDSEN6TW9NWk1UZ0oyNGh2bFNjLVk=";
 // déployée avec relais ([JDP-1]) : « <adresse du Worker> <publique X25519 du relais> » ; la page n'a alors plus DROPBOX
 const RELAIS = "";
@@ -133,23 +133,42 @@ async function sujet_garde(nom, telecharger) {
     return new Uint8Array(await garde.arrayBuffer());
   }
 }
+// hors ligne, le cache est peut-être sain et seul à servir la page : il ne s'efface que si le réseau répond. ``cache`` : "reload"
+// remet aussi la page à jour dans le cache HTTP du navigateur (Pages la garde 10 min), que le rechargement relira
+async function reseau_repond(cache = "no-store") {
+  try { return (await fetch(location.href, { cache })).ok; } catch { return false; }
+}
+// les caches de cette application (« smartteacher?… », pas SUJETS) effacés et le service worker désinscrit : la page rechargée
+// reprend tout du réseau, page, lecteur_qt.js et lecteur.zip de la même VERSION
+async function vider_le_cache() {
+  try {
+    if (window.caches) for (const cle of await caches.keys()) if (cle.startsWith("smartteacher?")) await caches.delete(cle);
+    await (await navigator.serviceWorker?.getRegistration())?.unregister();
+  } catch (e) { noter(`cache non effacé : ${e?.message ?? e}`); }
+}
 async function reparer_le_cache() {
   if (!navigator.serviceWorker?.controller || !window.caches) return false;
-  // hors ligne, le cache est peut-être sain et seul à servir la page : il ne s'efface que si le réseau répond
-  try { if (!(await fetch(location.href, { cache: "no-store" })).ok) return false; } catch { return false; }
+  if (!(await reseau_repond())) return false;
   try { if (sessionStorage.getItem(REPARER)) return false; sessionStorage.setItem(REPARER, "1"); } catch { return false; }
-  try {
-    for (const cle of await caches.keys()) if (cle.startsWith("smartteacher?")) await caches.delete(cle);
-    await (await navigator.serviceWorker.getRegistration())?.unregister();
-  } catch (e) { noter(`cache non effacé : ${e?.message ?? e}`); }
+  await vider_le_cache();
   location.reload();
   return true;
+}
+// [SE-32] Le seul point de rechargement du lecteur périmé (pont_qt.lecteur_perime) : un sujet aux champs ``champs`` (triés,
+// joints par « , ») que ce lecteur ne connaît pas. Réseau sans réponse : false (rien d'effacé, rien de rechargé). Sinon les
+// caches vidés et la page rechargée UNE fois pour ces champs (true) ; déjà rechargée pour eux : false, rien d'effacé (la
+// garde consultée d'abord, ``rechargerait`` : vider les caches sans recharger priverait la page de son repli hors ligne).
+// La garde est celle de qtpy6 (``recharger_une_fois`` de qtpy6web.js, réexportée par lecteur_qt.js), jamais oubliée ici.
+async function recharger_lecteur(recharger_une_fois, rechargerait, champs) {
+  if (!rechargerait("lecteur-perime", String(champs)) || !(await reseau_repond("reload"))) return false;
+  await vider_le_cache();
+  return recharger_une_fois("lecteur-perime", String(champs));
 }
 let preparee = false;
 
 $("#identite").onsubmit = e => e.preventDefault();  // Entrée dans la page ne la recharge pas
 try {
-  const [{ preparer, lancer, tableau, print, rendu, service_worker }, prof] = await Promise.all([import(HOTE + "lecteur_qt.js" + VERSION),
+  const [{ preparer, lancer, tableau, print, rendu, service_worker, recharger_une_fois, rechargerait }, prof] = await Promise.all([import(HOTE + "lecteur_qt.js" + VERSION),
     RELAIS ? import(HOTE + "relais.js" + VERSION).then(m => m.relais(...RELAIS.split(" ")))
       : DROPBOX && import(HOTE + "dropbox.js" + VERSION).then(m => m.professeur(DROPBOX))]);
   // La page déployée confie au service worker de qtpy6 (sw.js, déposé à côté par construire.py) Pyodide-Qt et les fichiers de
@@ -169,6 +188,8 @@ try {
     lien: $("#telecharger"),
     etat: async e => { await rendu(); print(`${e} : canevas ${$("#qt").clientWidth} x ${$("#qt").clientHeight}`); window.etat = e; },
     statut: (texte, erreur = false) => { $("#statut").textContent = texte; $("#statut").classList.toggle("erreur", erreur); print(texte); },
+    version_page: VERSION,  // [SE-32] notée au journal au démarrage avec la révision du lecteur (pont_qt.preparer_la_page)
+    recharger_lecteur: champs => recharger_lecteur(recharger_une_fois, rechargerait, champs),  // [SE-32] un sujet aux champs inconnus de ce lecteur (pont_qt.lecteur_perime)
   };
   if (prof) Object.assign(page, {
     lire: prof.lire,
@@ -218,8 +239,14 @@ try {
   const notions = !classe && texte("notions.json");
   // relu pendant l'épreuve, et à l'échéance avant de rendre la copie (lecteur.Lecteur.relire) : une échéance repoussée y vaut
   page.relire_echeances = () => texte("echeances.csv");
-  // [L-27] la coche automatique du cours suivant, que seul le relais décide (web/relais/worker.js, ``coche``)
+  // [L-27] la coche automatique du cours suivant (coche.js, ``decider``) : par le relais quand la page passe par lui
+  // (web/relais/worker.js, opération ``coche``, son heure) ; sinon par cette page d'élève elle-même, qui porte le jeton
+  // Dropbox ([JDP-1]), sur l'heure du serveur de la page, jamais celle du poste (accord du Superviseur, 23/12/2026, W1703)
   if (prof && prof.coche) page.coche = (sujet, classe) => prof.coche(sujet, classe);
+  else if (prof) page.coche = async (sujet, classe) => {
+    const { decider, heure_du_serveur } = await import(HOTE + "coche.js" + VERSION);
+    return decider(prof, sujet, classe, await heure_du_serveur());
+  };
   // un sujet du dossier du professeur (sans lui, à côté de la page), gardé dans ce navigateur pour le réseau coupé
   const telecharger = prof ? prof.fichier : nom => fetch(nom).then(async reponse => {
     if (!reponse.ok) throw new Error(`${nom} introuvable (${reponse.status})`);

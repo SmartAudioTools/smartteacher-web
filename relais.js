@@ -47,7 +47,10 @@ const ascii = texte => texte.replace(/[\u0080-￿]/g, c => "\\u" + c.charCodeAt(
 // ``adresse`` : celle du Worker (sans « / » final) ; ``publique_relais`` : la publique X25519 du relais (base64).
 export function relais(adresse, publique_relais) {
   let signe = null, ecart = 0;  // la clé HMAC de l'élève entré ; l'écart entre l'horloge du relais et celle du poste
-  const appel = async (operation, args) => {
+  // ``keepalive`` : une option du transport, jamais un argument de l'opération (``Relais-Arg``, que le Worker refuse s'il
+  // n'y trouve pas que des chaînes ou null) ; signé, le fetch ne part qu'après ``crypto.subtle`` (asynchrone) : la page qui
+  // se ferme ne l'attend pas, keepalive ne sert alors que la page masquée qui survit [FRAS-6]
+  const appel = async (operation, args, keepalive = false) => {
     const i = OPERATIONS[operation], corps = i < 0 ? undefined : args[i];
     const signes = [...args];
     if (i >= 0) signes[i] = null;
@@ -58,7 +61,7 @@ export function relais(adresse, publique_relais) {
         const signature = await crypto.subtle.sign("HMAC", signe.cle, await message(operation, signes, corps, heure));
         Object.assign(entetes, { "Relais-Eleve": signe.publique, "Relais-Heure": String(heure), "Relais-Signature": b64(signature) });
       }
-      const r = await appeler(`${adresse}/${operation}`, { method: "POST", headers: entetes, body: corps });
+      const r = await appeler(`${adresse}/${operation}`, { method: "POST", headers: entetes, body: corps, keepalive });
       if (r.headers.get("Relais-Type") === "octets") return new Uint8Array(await r.arrayBuffer());
       const rendu = await r.json();
       if (r.ok) return rendu;
@@ -69,6 +72,8 @@ export function relais(adresse, publique_relais) {
   };
   const methodes = Object.fromEntries(Object.keys(OPERATIONS).map(op => [op, (...args) => appel(op, args.map(a => a ?? null))]));
   return Object.assign(methodes, {
+    // ``partante`` (une sortie, ``pont_qt.envoyer_temoin``) : l'option keepalive du transport, comme dropbox.js
+    presence: (chemin, texte, partante = false) => appel("presence", [chemin ?? null, texte ?? null], partante),
     // L'élève entré (pont_qt.retenir_identite) : son secret X25519 (32 octets, ou en base64) et sa publique ; ses écritures
     // sont signées dès lors.
     signataire: async (secret, publique) => {
